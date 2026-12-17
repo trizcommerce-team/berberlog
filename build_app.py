@@ -63,6 +63,8 @@ def load_tabs(local):
     by_prefix = CONFIG.get("tabs") == "year_prefix"
     since = CONFIG.get("since")
     for name, gid in sheet_media.list_tabs(SHEET_ID):
+        if name.strip() in CONFIG.get("skip_tabs", []):  # 캘린더에 절대 연동하지 않는 탭 (2026-12-17 재열님)
+            continue
         if since:  # "26년 9월 콘텐츠"·"26.09 …" 처럼 연월이 붙은 탭은 since 이후만, 그 밖엔 keep_tabs 에 적힌 탭만
             ym = TAB_YM_RE.match(name.strip("[] "))
             ym2 = re.search(r"\((20\d{2})\.(\d{1,2})\)", name)  # "효소 2종 (2026.09)"
@@ -935,9 +937,9 @@ def parse_product(ws, colors, blk=None):
 
 
 # ---------------------------------------------------------------- 월별 탭
-GRID_LABELS = {"스토리", "주제", "기획 의도", "팔로워 반응", "콘텐츠 구성", "콘텐츠 플로우", "캡션 참고",
+GRID_LABELS = {"스토리", "주제", "포인트", "기획 의도", "팔로워 반응", "콘텐츠 구성", "콘텐츠 플로우", "캡션 참고",
                "콘텐츠", "기대 효과", "기획 의도 & 기대 효과", "팔로워 예상 반응", "피드 비주얼", "피드 참고"}
-DAY_RE = re.compile(r"^(\d{1,2})(?:\.0)?(?:\s*\((.+)\))?$")
+DAY_RE = re.compile(r"^(?:(\d{1,2})/)?(\d{1,2})(?:\.0)?(?:\s*\((.+)\))?$")  # "21", "12/21", "1(신정)"
 
 
 def parse_month_grid(ws, month):
@@ -949,6 +951,7 @@ def parse_month_grid(ws, month):
 
     days, notes, extra = {}, [], []
     week, first_week, in_extra = None, None, False
+    year, last = YEAR, 0
     for r in range(1, ws.max_row + 1):
         cells = {c: val(r, c) for c in range(2, 9)}
         a = val(r, 1)
@@ -956,11 +959,17 @@ def parse_month_grid(ws, month):
         day_hits = {c: m for c, m in day_hits.items() if m}
         if len(day_hits) >= 1 and (a == "날짜" or len(day_hits) >= 3 or week is None and len(day_hits) >= 1):
             week = {}
-            for c, m in day_hits.items():
-                d = int(m[1])
-                key = iso(dt.date(YEAR, month, d))
+            for c, m in sorted(day_hits.items()):
+                d = int(m[2])
+                if m[1]:  # "12/21" 처럼 월이 붙은 칸: 그 달로, 앞 달보다 작으면 다음 해
+                    year += int(m[1]) < month
+                    month = int(m[1])
+                elif last and d < last:  # 31 → 1: 다음 달
+                    year, month = (year + 1, 1) if month == 12 else (year, month + 1)
+                last = d
+                key = iso(dt.date(year, month, d))
                 week[c] = key
-                days.setdefault(key, {"holiday": m[2], "fields": []})
+                days.setdefault(key, {"holiday": m[3], "fields": []})
             if first_week is None:
                 first_week = r
             for c, v in cells.items():
@@ -1206,6 +1215,16 @@ def main():
     moved = sum(reanchor_images(ws) for ws in sheets)  # 칸을 벗어난 사진 → 가장 많이 걸친 행으로
     print("formats:", {k: v for k, v in sheet_media.STATS.items()}, "photos moved to the row they mostly cover:", moved)
     print("tabs:", len(sheets), "images:", sum(len(v) for cells in IMAGES.values() for v in cells.values()))
+    admin_sheets = [ws for ws in sheets if ws.title.strip() in CONFIG.get("admin_tabs", [])]
+    sheets = [ws for ws in sheets if ws not in admin_sheets]  # admin 전용 탭은 셀러 캘린더(data.json)에 안 넣음
+    admin_months = []
+    for i, ws in enumerate(admin_sheets):
+        try:
+            admin_months.append({**parse_month_grid(ws, 12), "id": f"adm{i}", "month": 0, "name": ws.title.strip()})
+        except Exception as e:  # admin 탭이 깨져도 셀러 빌드는 계속
+            print("admin tab 실패:", ws.title, e)
+    (HERE / "admin_months.json").write_text(json.dumps(admin_months, ensure_ascii=False, indent=1), encoding="utf-8")
+    print("admin tabs:", [(m["name"], len(m["days"])) for m in admin_months])
     cal = next((ws for ws in sheets if "캘린더" in ws.title or "스케줄" in ws.title or "업로드 일정" in ws.title), None)
     product_sheets = [ws for ws in sheets if ws is not cal and (find_header(ws) or product_blocks(ws))]
     month_sheets = [ws for ws in sheets if ws not in product_sheets and re.match(r"\d{2}\.\d{2}", ws.title.strip())]

@@ -160,7 +160,8 @@ def main():
         html += (HERE / "install_prompt.html").read_text(encoding="utf-8")
     (PWA / "index.html").write_text(html, encoding="utf-8")
     # 앱 데이터가 가리키는 시트 이미지만 복사
-    used = set(re.findall(r"media/([0-9a-f]{16}\.jpg)", DATA.read_text(encoding="utf-8")))
+    used = set(re.findall(r"media/([0-9a-f]{16}\.jpg)", DATA.read_text(encoding="utf-8")
+                                + ((HERE / "admin_months.json").read_text(encoding="utf-8") if (HERE / "admin_months.json").exists() else "")))
     if used:
         (PWA / "media").mkdir()
         for name in used:
@@ -182,7 +183,7 @@ def main():
     # 관리자(admin) 캘린더가 모든 셀러 일정을 모아 보도록 데이터 파일도 함께 올림
     # 보안(2.1): 공개 파일에는 원본 시트 주소·ID 를 넣지 않음
     (PWA / "data.json").write_text(SHEET_RE.sub("", DATA.read_text(encoding="utf-8")), encoding="utf-8")
-    for f in ("config.json", "ideas.json", "opinion.json"):   # admin 캘린더가 셀러 화면을 그대로 그리는 데 씀
+    for f in ("config.json", "ideas.json", "opinion.json", "admin_months.json"):   # admin 캘린더가 셀러 화면을 그대로 그리는 데 씀
         if (HERE / f).exists():
             if f == "config.json":
                 cfg = json.loads((HERE / f).read_text(encoding="utf-8"))

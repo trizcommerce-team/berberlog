@@ -8,3 +8,4 @@ duckduck_app.zip
 __pycache__/
 *.log
 insp.txt
+admin_months.json
