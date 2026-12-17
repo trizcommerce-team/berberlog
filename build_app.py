@@ -1215,16 +1215,15 @@ def main():
     moved = sum(reanchor_images(ws) for ws in sheets)  # 칸을 벗어난 사진 → 가장 많이 걸친 행으로
     print("formats:", {k: v for k, v in sheet_media.STATS.items()}, "photos moved to the row they mostly cover:", moved)
     print("tabs:", len(sheets), "images:", sum(len(v) for cells in IMAGES.values() for v in cells.values()))
-    admin_sheets = [ws for ws in sheets if ws.title.strip() in CONFIG.get("admin_tabs", [])]
-    sheets = [ws for ws in sheets if ws not in admin_sheets]  # admin 전용 탭은 셀러 캘린더(data.json)에 안 넣음
-    admin_months = []
-    for i, ws in enumerate(admin_sheets):
+    guide_sheets = [ws for ws in sheets if ws.title.strip() in CONFIG.get("guide_tabs", [])]
+    sheets = [ws for ws in sheets if ws not in guide_sheets]
+    guide_months = []
+    for i, ws in enumerate(guide_sheets):
         try:
-            admin_months.append({**parse_month_grid(ws, 12), "id": f"adm{i}", "month": 0, "name": ws.title.strip()})
-        except Exception as e:  # admin 탭이 깨져도 셀러 빌드는 계속
-            print("admin tab 실패:", ws.title, e)
-    (HERE / "admin_months.json").write_text(json.dumps(admin_months, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("admin tabs:", [(m["name"], len(m["days"])) for m in admin_months])
+            guide_months.append({**parse_month_grid(ws, 12), "id": f"adm{i}", "month": 0, "name": ws.title.strip()})  # id 'adm' = 템플릿의 '일상 가이드' 화면
+        except Exception as e:  # 가이드 탭이 깨져도 나머지 빌드는 계속
+            print("guide tab 실패:", ws.title, e)
+    print("guide tabs:", [(m["name"], len(m["days"])) for m in guide_months])
     cal = next((ws for ws in sheets if "캘린더" in ws.title or "스케줄" in ws.title or "업로드 일정" in ws.title), None)
     product_sheets = [ws for ws in sheets if ws is not cal and (find_header(ws) or product_blocks(ws))]
     month_sheets = [ws for ws in sheets if ws not in product_sheets and re.match(r"\d{2}\.\d{2}", ws.title.strip())]
@@ -1305,6 +1304,7 @@ def main():
     products.sort(key=lambda p: (p["period"] or [max((s["date"] for s in p["slots"] if s["date"]), default="0000")])[0],
                   reverse=True)
     months.sort(key=lambda m: m["month"], reverse=True)
+    months += guide_months
     data = {
         "updated": dt.datetime.now(dt.timezone(dt.timedelta(hours=9))).strftime("%Y-%m-%d %H:%M"),
         "sheetUrl": f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/edit",

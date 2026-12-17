@@ -222,6 +222,12 @@ details.fold[open] summary::after{transform:rotate(-135deg);margin-top:4px}
 .tl-d span{display:block;font-size:12px;color:var(--muted)}
 .tl-d.open b{color:var(--sun)}
 .tl-d.today b{color:var(--accent)}
+/* 일상 가이드: 캘린더 탭과 같은 달력 */
+.gcal{margin-top:4px}
+.gcal + .gcal{margin-top:12px}
+.gcal-m{font-size:15px;font-weight:700;padding:6px 8px 10px}
+.gcal .day{border:0;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.gcal .day.none{cursor:default}
 .tl-items{display:flex;flex-direction:column;gap:8px}
 
 .check{width:20px;height:20px;border-radius:6px;display:grid;place-items:center;box-shadow:inset 0 0 0 1.5px var(--line);flex:none}
@@ -1900,6 +1906,31 @@ function noteFolds(notes) {
     return `<details class="fold"${i === 0 ? " open" : ""}><summary>${esc(head)}</summary><div class="fold-body">${rich(body.trim() ? body : n)}</div></details>`;
   }).join("");
 }
+function guideCal(m, mi) { // 일상 가이드 위 달력: 캘린더 탭과 같은 모양 — ★ 피드(릴스·캐러셀), ■ 스토리
+  const byKey = Object.fromEntries(m.days.map((d, di) => { const g = dayGroups(d); return [d.date, {di, feeds: g.topics.length, stories: g.stories.length}]; }));
+  return [...new Set(m.days.map(d => d.date.slice(0, 7)))].map(ym => {
+    const [y, mo] = ym.split("-").map(Number), first = new Date(y, mo - 1, 1);
+    const start = new Date(y, mo - 1, 1 - ((first.getDay() + 6) % 7));
+    const weeks = Math.ceil((((first.getDay() + 6) % 7) + new Date(y, mo, 0).getDate()) / 7);
+    let cells = "";
+    for (let i = 0; i < weeks * 7; i++) {
+      const d = new Date(start); d.setDate(start.getDate() + i);
+      const k = key(d), x = d.getMonth() === mo - 1 ? byKey[k] : null;
+      const cls = ["day"];
+      if (d.getMonth() !== mo - 1) cls.push("out");
+      if (d.getDay() === 6) cls.push("sat");
+      if (d.getDay() === 0) cls.push("sun");
+      if (k === TODAY) cls.push("today");
+      if (!x) cls.push("none");
+      const marks = x ? `<i class="mk feed" style="--c:var(--accent)"></i>`.repeat(x.feeds) + (x.stories ? `<i class="mk story" style="--c:var(--accent)"></i>` : "") : "";
+      cells += `<button type="button" class="${cls.join(" ")}"${x ? ` data-go="gd-${mi}-${x.di}"` : " disabled"} aria-label="${d.getMonth() + 1}월 ${d.getDate()}일${x ? (x.feeds ? `, 피드 ${x.feeds}개` : "") + (x.stories ? ", 스토리" : "") : ""}"><span class="n">${d.getDate()}</span><span class="marks">${marks}</span></button>`;
+    }
+    return `<div class="cal-card gcal"><div class="gcal-m">${y}년 ${mo}월</div>
+      <div class="wk"><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><span>토</span><span>일</span></div>
+      <div class="grid">${cells}</div>
+      <div class="mk-legend" aria-hidden="true"><span><i class="mk feed"></i>피드(릴스, 캐러셀)</span><span><i class="mk story"></i>스토리</span></div></div>`;
+  }).join("");
+}
 function monthPage(m) {
   const mi = DATA.months.indexOf(m);
   let body = "";
@@ -1914,7 +1945,7 @@ function monthPage(m) {
         return `<button type="button" class="entry" data-m="${mi}:${di}:t${gi}"><span class="fmt ${fmtOf(t)}">${FMT[fmtOf(t)]}</span><span class="e-body"><span class="e-title">${esc(stripFmt(t) || t)}</span>${why ? `<span class="e-prev">${esc(why.text.replace(/\n+/g, " "))}</span>` : ""}</span>${chev}</button>`;
       }).concat(stories.map((x, si) => `<button type="button" class="entry" data-m="${mi}:${di}:s${si}"><span class="fmt story">스토리</span><span class="e-body"><span class="e-title">${esc(storyTitle(x.text))}</span></span>${chev}</button>`));
       const cls = ["tl-d"]; if (d.date === TODAY) cls.push("today");
-      return `<div class="tl-row"><div class="${cls.join(" ")}"><b>${dt.getDate()}일</b><span>${DOW[dt.getDay()]}${d.holiday ? " · " + esc(d.holiday) : ""}</span></div><div class="tl-items">${items.join("") || `<span class="pill line">${esc(d.holiday || "")}</span>`}</div></div>`;
+      return `<div class="tl-row" id="gd-${mi}-${di}"><div class="${cls.join(" ")}"><b>${m.days[0].date.slice(0, 7) !== m.days[m.days.length - 1].date.slice(0, 7) ? `${dt.getMonth() + 1}/${dt.getDate()}` : `${dt.getDate()}일`}</b><span>${DOW[dt.getDay()]}${d.holiday ? " · " + esc(d.holiday) : ""}</span></div><div class="tl-items">${items.join("") || `<span class="pill line">${esc(d.holiday || "")}</span>`}</div></div>`;
     }).join("") + `</div>`;
     if (m.extra.length) body += m.extra.map(x => `<details class="fold"><summary>${esc(x.label)}</summary><div class="fold-body">${rich(x.text)}</div></details>`).join("");
   } else {
@@ -1931,11 +1962,20 @@ function monthPage(m) {
         }).join("")}</div>`;
     }).join("");
   }
+  if (String(m.id).startsWith("adm")) return `${guideCal(m, mi)}${noteFolds(m.notes)}${body}`;   // admin 일상 가이드: 위쪽 제목 카드 없이 달력부터
   return `<div class="hero" style="--c:var(--accent)"><span class="swatch"></span><h2>${esc(m.name)} 콘텐츠 캘린더</h2>
       <div class="full">${m.kind === "grid" ? "날짜별 스토리 · 피드 기획" : "기획 콘텐츠 목록 · 체크는 시트의 이행 체크박스"}</div></div>
-    ${noteFolds(m.notes)}${body}`;
+    ${m.kind === "grid" ? guideCal(m, mi) : ""}${noteFolds(m.notes)}${body}`;
 }
 if (!DATA.months.length) document.querySelector('.nav [data-view="v-month"]').hidden = true;
+else if (DATA.months.every(m => String(m.id).startsWith("adm"))) {   // admin 전용 '일상 가이드' 탭만 있으면 이름도 '일상 가이드'
+  document.querySelector('.nav [data-view="v-month"]').lastChild.textContent = "일상 가이드";
+  document.querySelector("#v-month .h-title").textContent = "일상 가이드";
+  document.querySelector("#v-month .eyebrow").textContent = "날짜별 일상 콘텐츠 가이드";
+  document.querySelector('.nav [data-view="v-prod"]').after(document.querySelector('.nav [data-view="v-month"]'));   // 제품별 바로 뒤
+  $("#month-tabs").style.display = "none";
+  document.querySelector("#v-month .help-btn").style.display = "none";
+}
 if (OPINION) document.querySelector('.nav [data-view="v-op"]').hidden = false;
 if (QA_P) {   // 새 양식 시트: '제품별' → '콘텐츠 가이드', '상품 정보' 탭 보이기
   const pb = document.querySelector('.nav [data-view="v-prod"]'); pb.lastChild.textContent = "콘텐츠 가이드";
@@ -1946,6 +1986,8 @@ if (IDEAS) document.querySelector('.nav [data-view="v-idea"]').hidden = false;
 document.querySelector(".nav").style.gridTemplateColumns = `repeat(${document.querySelectorAll(".nav button:not([hidden])").length},1fr)`;
 const monthPager = makePager($("#month-tabs"), $("#month-pager"), DATA.months, m => esc(m.name), monthPage, "monthIdx");
 $("#month-pager").addEventListener("click", ev => {
+  const go = ev.target.closest("[data-go]");
+  if (go) { const row = document.getElementById(go.dataset.go); if (row) { row.scrollIntoView({behavior: "smooth", block: "start"}); row.animate([{background: "var(--accent-soft)"}, {background: "transparent"}], {duration: 1400}); } return; }
   const b = ev.target.closest(".entry[data-m]"); if (!b) return;
   NEW?.see(NEW.monthKey(b.dataset.m));
   const [mi, a, c] = b.dataset.m.split(":");
